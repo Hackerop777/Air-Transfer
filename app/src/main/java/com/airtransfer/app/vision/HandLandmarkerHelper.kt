@@ -55,6 +55,9 @@ class HandLandmarkerHelper(
 
             handLandmarker = HandLandmarker.createFromOptions(context, options)
             Log.d("HandLandmarkerHelper", "MediaPipe HandLandmarker initialized successfully")
+        } catch (e: LinkageError) {
+            Log.e("HandLandmarkerHelper", "Native gesture library unavailable", e)
+            onError("Hand tracking unavailable on this device")
         } catch (e: Exception) {
             Log.e("HandLandmarkerHelper", "Failed to initialize HandLandmarker", e)
             onError(e.message ?: "MediaPipe initialization failed")

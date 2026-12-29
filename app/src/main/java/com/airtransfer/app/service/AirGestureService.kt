@@ -70,11 +70,9 @@ class AirGestureService : LifecycleService() {
         notificationManager = AirTransferNotificationManager(this)
 
         val filter = IntentFilter(AirTransferNotificationManager.ACTION_STOP_SERVICE)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(stopReceiver, filter, RECEIVER_NOT_EXPORTED)
-        } else {
-            registerReceiver(stopReceiver, filter)
-        }
+        androidx.core.content.ContextCompat.registerReceiver(
+            this, stopReceiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

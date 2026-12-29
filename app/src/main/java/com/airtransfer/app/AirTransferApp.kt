@@ -3,7 +3,5 @@ package com.airtransfer.app
 import android.app.Application
 
 class AirTransferApp : Application() {
-    override fun onCreate() {
-        super.onCreate()
-    }
+    val nearby by lazy { com.airtransfer.app.v3.NearbySession(this, kotlinx.coroutines.MainScope()) }
 }

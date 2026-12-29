@@ -12,8 +12,10 @@ android {
         applicationId = "com.airtransfer.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.0.1"
+        // Only advertise ABIs where both CameraX and MediaPipe ship their native libraries.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86") }
+        versionCode = 8
+        versionName = "3.0.0-alpha06"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -30,6 +32,7 @@ android {
             )
         }
         debug {
+            applicationIdSuffix = ".v3alpha"
             isMinifyEnabled = false
         }
     }
@@ -64,6 +67,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-service:2.8.4")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.4")
     implementation("androidx.activity:activity-compose:1.9.1")
+    implementation("androidx.fragment:fragment:1.8.2")
 
     // Compose BOM
     val composeBom = platform("androidx.compose:compose-bom:2024.06.00")

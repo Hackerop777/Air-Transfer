@@ -26,11 +26,12 @@ class GestureEngine(
     private val lifecycleOwner: LifecycleOwner,
     private val onGestureEvent: (GestureEvent) -> Unit
 ) {
+    var onUnavailable: (() -> Unit)? = null
     private var cameraProvider: ProcessCameraProvider? = null
     private val cameraExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private var handLandmarkerHelper: HandLandmarkerHelper? = null
 
-    val stateMachine = TemporalGestureStateMachine().apply {
+    val stateMachine = TemporalGestureStateMachine(grabHoldMs = 150L, releaseHoldMs = 100L).apply {
         setEventListener(onGestureEvent)
     }
 
@@ -52,7 +53,8 @@ class GestureEngine(
         if (isRunning.getAndSet(true)) return
 
         Log.d("GestureEngine", "Starting GestureEngine background perception...")
-        setupMediaPipe()
+        // Queue initialization before any analyzer work on the same executor.
+        cameraExecutor.execute { if (isRunning.get()) setupMediaPipe() }
         setupCamera()
     }
 
@@ -60,13 +62,15 @@ class GestureEngine(
         handLandmarkerHelper = HandLandmarkerHelper(
             context = context,
             onResult = { landmarks, _ ->
+                if (!isRunning.get()) return@HandLandmarkerHelper
                 val classification = V2GestureClassifier.classify(landmarks)
-                val newState = stateMachine.process(classification)
+                val newState = stateMachine.process(classification, android.os.SystemClock.elapsedRealtime())
                 _interactionState.value = newState
                 _latestCentroid.value = classification.centroid
             },
             onError = { errorMsg ->
                 Log.e("GestureEngine", "MediaPipe error: $errorMsg")
+                onUnavailable?.invoke()
             }
         )
     }
@@ -75,6 +79,7 @@ class GestureEngine(
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
         cameraProviderFuture.addListener({
             try {
+                if (!isRunning.get()) return@addListener
                 val provider = cameraProviderFuture.get()
                 cameraProvider = provider
 
@@ -118,6 +123,7 @@ class GestureEngine(
                 Log.d("GestureEngine", "CameraX ImageAnalysis successfully bound to foreground service lifecycle")
             } catch (e: Exception) {
                 Log.e("GestureEngine", "Failed to bind CameraX ImageAnalysis", e)
+                onUnavailable?.invoke()
             }
         }, ContextCompat.getMainExecutor(context))
     }
@@ -128,10 +134,11 @@ class GestureEngine(
         try {
             cameraProvider?.unbindAll()
             cameraProvider = null
+            cameraExecutor.execute {
+                handLandmarkerHelper?.close()
+                handLandmarkerHelper = null
+            }
             cameraExecutor.shutdown()
-
-            handLandmarkerHelper?.close()
-            handLandmarkerHelper = null
 
             stateMachine.reset()
             _interactionState.value = InteractionState.IDLE

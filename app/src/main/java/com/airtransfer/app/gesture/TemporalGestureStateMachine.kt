@@ -4,7 +4,9 @@ class TemporalGestureStateMachine(
     private val palmHoldThresholdMs: Long = 180L,
     private val sequenceTimeoutMs: Long = 4000L,
     private val grabLostTimeoutMs: Long = 2500L,
-    private val cooldownMs: Long = 1200L
+    private val cooldownMs: Long = 1200L,
+    private val grabHoldMs: Long = 0,
+    private val releaseHoldMs: Long = 0
 ) {
     var state: InteractionState = InteractionState.IDLE
         private set
@@ -28,6 +30,8 @@ class TemporalGestureStateMachine(
         state = InteractionState.IDLE
         palmDetectStartTime = null
         armedTime = null
+        fistDetectStartTime = null
+        receiverReleaseStartTime = null
         grabTime = null
         lastValidHandTime = null
         smoothedCentroid = null
@@ -134,21 +138,29 @@ class TemporalGestureStateMachine(
                     lastCompletedTime = currentTime
                     eventListener?.invoke(GestureEvent.Cancelled)
                 } else if (gesture == HandGesture.FIST && (isConfident || result.confidence >= 0.70f)) {
-                    // Grab transition!
+                    val first = fistDetectStartTime ?: currentTime
+                    fistDetectStartTime = first
+                    if (currentTime - first < grabHoldMs) return state
                     state = InteractionState.GRABBED
                     grabTime = currentTime
                     val grabCentroid = smoothedCentroid ?: HandCentroid(0.5f, 0.5f)
                     eventListener?.invoke(GestureEvent.ScreenGrabbed(grabCentroid))
+                } else {
+                    fistDetectStartTime = null
                 }
             }
 
             InteractionState.GRABBED, InteractionState.MOVING, InteractionState.RECEIVER_READY -> {
                 // If user opens hand back in front of the SAME sender device -> abort/cancel grab cleanly
                 if (gesture == HandGesture.OPEN_PALM && isConfident) {
+                    val firstOpen = receiverReleaseStartTime ?: currentTime
+                    receiverReleaseStartTime = firstOpen
+                    if (currentTime - firstOpen < releaseHoldMs) return state
                     state = InteractionState.CANCELLED
                     lastCompletedTime = currentTime
                     eventListener?.invoke(GestureEvent.Aborted)
                 } else {
+                    receiverReleaseStartTime = null
                     // Check holding timeout (generous 45s window to carry to another device)
                     val elapsedSinceGrab = currentTime - (grabTime ?: currentTime)
                     if (elapsedSinceGrab > grabHoldingTimeoutMs) {

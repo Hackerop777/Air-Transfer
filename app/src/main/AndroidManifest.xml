@@ -27,30 +27,21 @@
         android:name="android.permission.NEARBY_WIFI_DEVICES"
         android:usesPermissionFlags="neverForLocation" />
 
-    <!-- Storage permissions for public storage and Gallery / File Manager visibility -->
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
-    <uses-permission
-        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
-        android:maxSdkVersion="29"
-        tools:ignore="ScopedStorage" />
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
-    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
-
     <!-- Vibration haptic feedback -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
-    <!-- V2 System-Wide Gestures, Overlays, and Foreground Service -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- V3 Gestures and Foreground Service -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".AirTransferApp"
-        android:allowBackup="true"
-        android:requestLegacyExternalStorage="true"
+        android:allowBackup="false"
+
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
@@ -60,16 +51,36 @@
         android:theme="@style/Theme.AirTransfer">
 
         <activity
-            android:name=".MainActivity"
+            android:name=".MainActivity" android:launchMode="singleTask"
             android:exported="true"
             android:theme="@style/Theme.AirTransfer"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|fontScale"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
         </activity>
+        <service android:name=".v3.PlaybackAccess" android:exported="false"
+            android:label="AirXfer playback access"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+            <meta-data android:name="android.service.notification.default_filter_types" android:value="0" />
+        </service>
+        <service android:name=".v3.Tile" android:label="AirXfer" android:icon="@drawable/ic_air"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <!-- FileProvider for secure file sharing & viewing -->
         <provider
@@ -82,9 +93,9 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
-        <!-- Air Transfer V2 System-Wide Gesture Foreground Service -->
+        <!-- Air Transfer V3 Gesture Foreground Service -->
         <service
-            android:name=".service.AirGestureService"
+            android:name=".v3.GrabService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="camera|mediaProjection" />
