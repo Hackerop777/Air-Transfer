@@ -28,12 +28,13 @@ class ContentStore(private val app: Application) : AndroidViewModel(app) {
     var preparing by mutableStateOf(false)
     val shelf = mutableStateListOf<Selection>()
     val history = mutableStateListOf<Selection>()
-    private val folder = File(app.cacheDir, "handoffs").apply { mkdirs() }
+    private val folder = File(app.filesDir, "handoffs").apply { mkdirs() }
 
     init {
+        val kept = nearby.protectedPath
         viewModelScope.launch(Dispatchers.IO) {
-            folder.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 86400000 }
-                ?.forEach { it.delete() }
+            listOf(folder, File(app.cacheDir, "handoffs")).forEach { storage -> storage.listFiles()?.filter { it != kept && it.lastModified() < System.currentTimeMillis() - 86400000 }
+                ?.forEach { it.delete() } }
         }
     }
 
@@ -66,7 +67,7 @@ class ContentStore(private val app: Application) : AndroidViewModel(app) {
                                 staged += Item(file, ParcelWire.label(name), mime)
                                 resolver.openInputStream(uri)!!.use { input ->
                                     file.outputStream().use { out ->
-                                        val buf = ByteArray(65536)
+                                        val buf = ByteArray(262144)
                                         while (true) {
                                             ensureActive()
                                             val n = input.read(buf)

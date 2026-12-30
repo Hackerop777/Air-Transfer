@@ -28,6 +28,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         if (!access.value && !setup.value && !store.nearby.busy) lifecycleScope.launch {
             if (connectionIssue() != null && !store.nearby.busy) access.value = true
+            else if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) store.nearby.autoStart()
         }
     }
 
@@ -43,6 +44,7 @@ class MainActivity : ComponentActivity() {
             if (access.value) AccessPanel {
                 prefs.edit().putBoolean("shown08", true).apply()
                 access.value = false
+                lifecycleScope.launch { if (connectionIssue() == null) store.nearby.autoStart() }
             } else if (setup.value) androidx.compose.material3.MaterialTheme(colorScheme = airPalette(
                 getSharedPreferences("appearance", MODE_PRIVATE).getBoolean("dark", androidx.compose.foundation.isSystemInDarkTheme())
             )) {

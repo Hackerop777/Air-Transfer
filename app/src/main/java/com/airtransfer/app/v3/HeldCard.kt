@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 @Composable
-fun HeldCard(bitmap: Bitmap?, name: String, sending: Boolean, progress: Float, reduced: Boolean, details: String, refresh: (() -> Unit)?, cancel: () -> Unit) {
+fun HeldCard(bitmap: Bitmap?, name: String, sending: Boolean, progress: Float, reduced: Boolean, details: String, pause: (() -> Unit)?, refresh: (() -> Unit)?, cancel: () -> Unit) {
     val shrink = remember { Animatable(if (reduced) .48f else 1f) }
     val conceal = remember { Animatable(if (reduced || bitmap == null) 1f else 0f) }
     LaunchedEffect(Unit) {
@@ -53,10 +53,11 @@ fun HeldCard(bitmap: Bitmap?, name: String, sending: Boolean, progress: Float, r
             }
             if (sending) {
                 LinearProgressIndicator({ progress }, Modifier.fillMaxWidth(.75f))
-                Text("${(progress * 100).toInt()}%  $details", color = Color.White)
+                Text("${(progress * 100).toInt()}%  •  $details", color = Color.White, textAlign = TextAlign.Center)
             } else Text("Open your hand over the other phone", color = Color.White, textAlign = TextAlign.Center)
         }
         Row(Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 8.dp)) {
+            if (pause != null) OutlinedButton(pause) { Text("Pause", color = Color.White) }
             if (refresh != null) OutlinedButton(refresh) { Text("Refresh link", color = Color.White) }
             OutlinedButton(cancel) {
             Text("Cancel", color = Color.White) }

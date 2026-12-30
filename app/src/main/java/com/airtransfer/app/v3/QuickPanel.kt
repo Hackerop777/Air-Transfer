@@ -51,7 +51,16 @@ class QuickPanel : ComponentActivity() {
                             }
                             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(session.status, color = Color(0xffc4d4ed))
-                                session.live?.let { Text(it.live()) }
+                                session.live?.let {
+                                    LinearProgressIndicator({ session.progress }, Modifier.fillMaxWidth())
+                                    Text("${(session.progress * 100).toInt()}% • ${session.route}")
+                                    Text(it.live())
+                                }
+                                if (session.canContinue) Button({ session.resumeTransfer() }) { Text("Resume transfer") }
+                                if (session.canPause) Row {
+                                    TextButton({ session.pauseTransfer() }) { Text("Pause") }
+                                    TextButton({ session.cancel() }) { Text("Cancel transfer") }
+                                }
                                 when {
                                     session.digits.isNotBlank() -> {
                                         Text(session.digits, fontSize = 32.sp)
@@ -68,6 +77,9 @@ class QuickPanel : ComponentActivity() {
                                     session.connected -> {
                                         if (session.remoteKey !in session.saved)
                                             TextButton({ session.rememberDevice() }) { Text("Trust this device") }
+                                        if (session.remoteKey in session.saved) TextButton({
+                                            session.setReady(if (session.readyKey == null) session.remoteKey else null)
+                                        }) { Text(if (session.readyKey == null) "Enable Nearby Ready" else "Turn off Nearby Ready") }
                                         TextButton({ session.end() }) { Text("End session") }
                                     }
                                     session.busy -> session.devices.forEach { (id, label) ->
