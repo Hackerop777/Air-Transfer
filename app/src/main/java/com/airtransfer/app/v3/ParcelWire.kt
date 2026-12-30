@@ -49,26 +49,87 @@ object ParcelWire {
         else -> Kind.DOCUMENT
     }
 
-    fun write(ref: BundleRef, items: List<Item>, sink: OutputStream, progress: (Long) -> Unit) {
-        require(items.size == ref.count && items.sumOf { it.file.length() } == ref.size)
-        val out = DataOutputStream(sink.buffered(65536))
-        out.writeUTF(ref.id.toString())
-        var total = 0L
-        items.forEach { item ->
-            out.writeUTF(label(item.name))
-            out.writeUTF(item.mime)
-            val size = item.file.length()
-            out.writeLong(size)
-            val hash = item.file.inputStream().use { source ->
-                copyExact(source, out, size) { progress(total + it) }
+    // Nearby pulls directly from the staged files. Only one file is open, even in a batch.
+    // Frame headers and SHA-256 trailers remain compatible with the existing receiver.
+    fun source(ref: BundleRef, items: List<Item>, offsetBytes: Long = 0, progress: (Long) -> Unit): InputStream {
+        require(items.size == ref.count && offsetBytes in 0..ref.size && (offsetBytes == 0L || ref.count == 1))
+        return object : InputStream() {
+            private var index = 0
+            private var total = 0L
+            private var remaining = 0L
+            private var file: InputStream? = null
+            private var frame = ByteArrayInputStream(ByteArray(0))
+            private val one = ByteArray(1)
+            private val digest = MessageDigest.getInstance("SHA-256")
+            @Volatile private var closed = false
+
+            override fun read(): Int = if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 255
+
+            @Synchronized
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                if (closed) throw IOException("Transfer closed")
+                if (length == 0) return 0
+                while (true) {
+                    if (frame.available() > 0) return frame.read(buffer, offset, length)
+                    val input = file
+                    if (input != null) {
+                        if (remaining == 0L) {
+                            input.close()
+                            file = null
+                            frame = ByteArrayInputStream(digest.digest())
+                            continue
+                        }
+                        val n = input.read(buffer, offset, minOf(remaining, length.toLong()).toInt())
+                        if (n <= 0) throw EOFException("Staged file truncated")
+                        digest.update(buffer, offset, n)
+                        total += n
+                        remaining -= n
+                        progress(total)
+                        return n
+                    }
+                    if (index == items.size) return -1
+                    val item = items[index]
+                    remaining = item.file.length()
+                    if (remaining !in 1..(ref.size - total) ||
+                        (index == items.lastIndex && remaining != ref.size - total)) {
+                        throw IOException("Staged size changed")
+                    }
+                    val header = ByteArrayOutputStream()
+                    DataOutputStream(header).use {
+                        if (index == 0) it.writeUTF(ref.id.toString())
+                        it.writeUTF(label(item.name))
+                        it.writeUTF(item.mime)
+                        it.writeLong(remaining)
+                    }
+                    frame = ByteArrayInputStream(header.toByteArray())
+                    file = item.file.inputStream().buffered(262144)
+                    if (offsetBytes > 0) {
+                        hashPrefix(file!!, offsetBytes, digest) {
+                            if (closed) throw IOException("Transfer closed")
+                            progress(offsetBytes)
+                        }
+                        remaining -= offsetBytes
+                        total += offsetBytes
+                        progress(total)
+                    }
+                    index++
+                }
             }
-            out.write(hash)
-            total += size
+
+            override fun close() {
+                closed = true
+                synchronized(this) { file?.close(); file = null }
+            }
         }
-        out.flush()
     }
 
-    fun read(ref: BundleRef, source: InputStream, dir: File, progress: (Long) -> Unit): List<Item> {
+    fun write(ref: BundleRef, items: List<Item>, sink: OutputStream, progress: (Long) -> Unit) {
+        source(ref, items, progress = progress).use { it.copyTo(sink, 65536) }
+        sink.flush()
+    }
+
+    fun read(ref: BundleRef, source: InputStream, dir: File, partial: File? = null, progress: (Long) -> Unit): List<Item> {
+        val buffer = ByteArray(131072)
         val input = DataInputStream(source.buffered(65536))
         require(input.readUTF() == ref.id.toString())
         var total = 0L
@@ -85,10 +146,15 @@ object ParcelWire {
                 }
                 val size = input.readLong()
                 require(size in 1..(ref.size - total))
-                val file = File.createTempFile("ax-", ".data", dir)
+                require(partial == null || ref.count == 1)
+                val file = partial ?: File.createTempFile("ax-", ".data", dir)
                 items += Item(file, name, mime)
-                val hash = file.outputStream().use { out ->
-                    copyExact(input, out, size) { progress(total + it) }
+                val prefix = file.length()
+                require(prefix in 0..size)
+                val digest = MessageDigest.getInstance("SHA-256")
+                if (prefix > 0) file.inputStream().use { hashPrefix(it, prefix, digest) { progress(prefix) } }
+                val hash = FileOutputStream(file, true).buffered(262144).use { out ->
+                    copyExact(input, out, size - prefix, buffer, digest) { progress(total + prefix + it) }
                 }
                 val expected = ByteArray(32)
                 input.readFully(expected)
@@ -98,14 +164,24 @@ object ParcelWire {
             require(total == ref.size)
             return items
         } catch (error: Throwable) {
-            items.forEach { it.file.delete() }
+            items.filter { it.file != partial }.forEach { it.file.delete() }
             throw error
         }
     }
 
-    private fun copyExact(source: InputStream, sink: OutputStream, size: Long, progress: (Long) -> Unit): ByteArray {
-        val digest = MessageDigest.getInstance("SHA-256")
-        val buf = ByteArray(65536)
+    private fun hashPrefix(input: InputStream, count: Long, digest: MessageDigest, heartbeat: () -> Unit) {
+        val buf = ByteArray(262144)
+        var left = count
+        while (left > 0) {
+            val n = input.read(buf, 0, minOf(left, buf.size.toLong()).toInt())
+            if (n <= 0) throw EOFException()
+            digest.update(buf, 0, n)
+            left -= n
+            heartbeat()
+        }
+    }
+
+    private fun copyExact(source: InputStream, sink: OutputStream, size: Long, buf: ByteArray, digest: MessageDigest, progress: (Long) -> Unit): ByteArray {
         var written = 0L
         while (written < size) {
             val n = source.read(buf, 0, minOf(size - written, buf.size.toLong()).toInt())

@@ -38,6 +38,8 @@
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <application
         android:name=".AirTransferApp"
         android:allowBackup="false"
@@ -50,6 +52,9 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.AirTransfer">
 
+        <service android:name=".v3.LinkService" android:exported="false" android:foregroundServiceType="connectedDevice"/>
+        <activity android:name=".v3.QuickPanel" android:exported="false" android:excludeFromRecents="true"
+            android:taskAffinity="com.airtransfer.app.quick" android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
         <activity
             android:name=".MainActivity" android:launchMode="singleTask"
             android:exported="true"

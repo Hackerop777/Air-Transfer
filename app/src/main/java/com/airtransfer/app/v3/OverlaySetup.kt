@@ -97,7 +97,7 @@ fun OverlaySetup(store: ContentStore, initialMoment: Boolean, dismiss: () -> Uni
     AlertDialog(onDismissRequest = dismiss, title = { Text(if (moments) "YouTube moment" else "Over other apps") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (GrabService.active) {
-                Text("AirXfer is running. Tap the tile again to stop.")
+                Text("AirXfer is running. Use Stop gestures here or the notification.")
                 Button({ activity.stopService(Intent(activity, GrabService::class.java)); dismiss() }) { Text("Stop gestures") }
             } else if (moments) {
                 MomentPanel(store, allowed, { player = it; begin(Mode.YOUTUBE) }, dismiss)

@@ -103,8 +103,4 @@ class ContentStore(private val app: Application) : AndroidViewModel(app) {
             Intent.ACTION_SEND_MULTIPLE -> load(intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty())
         }
     }
-
-    override fun onCleared() {
-        if (!GrabService.active) nearby.stop()
-    }
 }

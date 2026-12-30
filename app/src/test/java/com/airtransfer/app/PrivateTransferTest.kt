@@ -85,4 +85,27 @@ class PrivateTransferTest {
         listOf("javascript:alert(1)", "file:///test", "intent://example", "https://trusted.com@evil.com",
             "https://example.org some text", "content://my.provider/file").forEach { assertNull(webLink(it)) }
     }
+
+    @Test fun directStreamSupportsSmallReadsAndClose() {
+        val items = listOf(data(byteArrayOf(1, 2, 3, 4)))
+        val stream = ParcelWire.source(ref, items) {}
+        val bytes = ByteArrayOutputStream()
+        assertEquals(0, stream.read(ByteArray(0)))
+        while (true) {
+            val next = stream.read()
+            if (next < 0) break
+            bytes.write(next)
+        }
+        assertArrayEquals(pack(ref, items), bytes.toByteArray())
+        stream.close()
+        assertThrows(IOException::class.java) { stream.read() }
+    }
+
+    @Test fun changedSizeFailsInsteadOfSendingPartialFile() {
+        val item = data(byteArrayOf(1, 2, 3, 4))
+        ParcelWire.source(ref, listOf(item)) {}.use { stream ->
+            item.file.writeBytes(byteArrayOf(1))
+            assertThrows(IOException::class.java) { stream.readBytes() }
+        }
+    }
 }

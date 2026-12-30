@@ -14,8 +14,8 @@ android {
         targetSdk = 35
         // Only advertise ABIs where both CameraX and MediaPipe ship their native libraries.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86") }
-        versionCode = 8
-        versionName = "3.0.0-alpha06"
+        versionCode = 10
+        versionName = "3.0.0-alpha08"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

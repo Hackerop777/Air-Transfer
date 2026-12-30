@@ -40,7 +40,7 @@ import com.airtransfer.app.gesture.GestureEvent
 import kotlinx.coroutines.*
 
 @Composable
-fun Studio(store: ContentStore, find: () -> Unit, setupOpen: Boolean, screen: (Boolean) -> Unit) {
+fun Studio(store: ContentStore, find: (String?) -> Unit, setupOpen: Boolean, screen: (Boolean) -> Unit) {
     val ctx = LocalContext.current
     val view = LocalView.current
     val owner = LocalLifecycleOwner.current
@@ -291,7 +291,10 @@ fun Studio(store: ContentStore, find: () -> Unit, setupOpen: Boolean, screen: (B
                             if (ring) release() else { ring = true; tick() }
                         }
                         waiting -> MainButton("Catch") { release() }
-                        phase == Phase.RECEIVING -> LinearProgressIndicator({ session.progress }, Modifier.fillMaxWidth())
+                        phase == Phase.RECEIVING -> {
+                            LinearProgressIndicator({ session.progress }, Modifier.fillMaxWidth())
+                            Text("${(session.progress * 100).toInt()}%  " + session.live?.live().orEmpty(), color = Color.White)
+                        }
                     }
                     TextButton({ leave() }) {
                         Text(when {
@@ -306,7 +309,7 @@ fun Studio(store: ContentStore, find: () -> Unit, setupOpen: Boolean, screen: (B
             return@MaterialTheme
         }
         if (held || phase == Phase.SENDING) {
-            HeldCard(bitmap, session.name, phase == Phase.SENDING, session.progress, reduced) { session.cancel() }
+            HeldCard(bitmap, session.name, phase == Phase.SENDING, session.progress, reduced, session.live?.live().orEmpty(), if (session.canRestore) session::refreshLink else null) { session.cancel() }
             return@MaterialTheme
         }
         Scaffold(modifier = Modifier.imePadding(), bottomBar = {
@@ -322,7 +325,7 @@ fun Studio(store: ContentStore, find: () -> Unit, setupOpen: Boolean, screen: (B
                 .padding(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (page == 0) {
-                        Icon(Icons.Outlined.Air, null, Modifier.size(32.dp), tint = colors.primary)
+                        Icon(androidx.compose.ui.res.painterResource(com.airtransfer.app.R.drawable.ic_air), null, Modifier.size(32.dp), tint = colors.primary)
                         Spacer(Modifier.width(9.dp))
                     }
                     Text(listOf("AirXfer", "Devices", "Air Shelf", "History")[page], Modifier.weight(1f),
@@ -337,6 +340,12 @@ fun Studio(store: ContentStore, find: () -> Unit, setupOpen: Boolean, screen: (B
                             null, Modifier.size(17.dp), colors.primary)
                         Text(session.status, Modifier.padding(start = 7.dp), color = colors.onSurfaceVariant,
                             style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                if (page == 0 || page == 3) session.lastTransfer?.let { stats ->
+                    Surface(shape = RoundedCornerShape(14.dp), color = colors.secondaryContainer) {
+                        Text((if (stats.received) "Received" else "Sent") + "   " + stats.summary(),
+                            Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 if (exchange != null && page != 0) TextButton({ page = 0 }) { Text("View handoff") }
@@ -372,7 +381,7 @@ fun Studio(store: ContentStore, find: () -> Unit, setupOpen: Boolean, screen: (B
                                 if (active != null && active.kind in listOf(Kind.LINK, Kind.TEXT)) {
                                     key(active) { LinkEditor(active, onEdit = { gestures = false }) { store.load(emptyList(), it) } }
                                 }
-                                if (!session.connected) MainButton("Find a device") { page = 1; find() }
+                                if (!session.connected) MainButton("Find a device") { page = 1; if (session.saved.isEmpty()) find(null) }
                                 if (store.selection != null) {
                                     if (session.connected) MainButton("Grab for " + session.name) { grab() }
                                     if (gestures) Text("Show your palm, then close your fist.")
@@ -427,6 +436,14 @@ fun Studio(store: ContentStore, find: () -> Unit, setupOpen: Boolean, screen: (B
                                 }
                             }
                         }
+                        if (!session.busy) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Prioritize speed", Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                                Switch(session.prioritizeSpeed, { session.prioritizeSpeed = it })
+                            }
+                            if (session.prioritizeSpeed) Text("May interrupt internet access. Enable on both phones before pairing.",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
                         when {
                             session.digits.isNotEmpty() -> {
                                 Text(session.name)
@@ -436,7 +453,19 @@ fun Studio(store: ContentStore, find: () -> Unit, setupOpen: Boolean, screen: (B
                                 Text("Confirm only if both phones show this code.")
                                 MainButton("Codes match") { session.verify() }
                             }
-                            session.connected -> MainButton("Share with " + session.name) { page = 0 }
+                            session.connected -> {
+                                MainButton("Share with " + session.name) { page = 0 }
+                                if (session.remoteKey !in session.saved) {
+                                    OutlinedButton({ session.rememberDevice() }, Modifier.fillMaxWidth()) {
+                                        Text("Trust this device")
+                                    }
+                                    Text("Tap Trust on both phones to reconnect without comparing codes next time.")
+                                } else Text("Trusted • " + session.remoteKey.take(8))
+                            }
+                            session.reconnecting -> {
+                                LinearProgressIndicator(Modifier.fillMaxWidth())
+                                Text("Tap Reconnect on the other phone too. Keep both phones nearby.")
+                            }
                             session.peer.isEmpty() && session.scanning -> {
                                 LinearProgressIndicator(Modifier.fillMaxWidth())
                                 Text("Open Devices on both phones. Select the other phone on one side only.")
@@ -444,10 +473,33 @@ fun Studio(store: ContentStore, find: () -> Unit, setupOpen: Boolean, screen: (B
                                     OutlinedButton({ session.select(id) }, Modifier.fillMaxWidth()) { Text(name) }
                                 }
                             }
-                            !session.scanning -> MainButton("Search nearby", find)
+                            !session.scanning && !session.reconnecting -> MainButton("Search nearby") { find(null) }
                         }
-                        if (session.connected || session.scanning) TextButton({ gestures = false; session.stop() }) { Text("End session") }
-                        Text("Verification lasts for this session. Pair again after disconnecting.")
+                        if (session.connected || session.scanning || session.reconnecting) TextButton({ gestures = false; session.end() }) { Text("End session") }
+                        if (session.saved.isNotEmpty()) {
+                            Text("Trusted devices", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                            session.saved.toList().forEach { (key, label) ->
+                                androidx.compose.runtime.key(key) {
+                                    var confirm by remember { mutableStateOf(false) }
+                                    Surface(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                                        Column(Modifier.padding(14.dp)) {
+                                            Text(label, fontWeight = FontWeight.Medium)
+                                            Text("Key • " + key.take(8), style = MaterialTheme.typography.bodySmall)
+                                            if (!session.connected && !session.scanning && !session.reconnecting) {
+                                                Button({ find(key) }, Modifier.fillMaxWidth()) { Text("Reconnect") }
+                                            }
+                                            TextButton({ confirm = true }) { Text("Forget") }
+                                        }
+                                    }
+                                    if (confirm) AlertDialog(onDismissRequest = { confirm = false },
+                                        title = { Text("Forget $label?") },
+                                        text = { Text("This removes the saved key on this phone and ends any connection to this device. Compare codes to pair again.") },
+                                        confirmButton = { TextButton({ confirm = false; session.forget(key) }) { Text("Forget device") } },
+                                        dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } })
+                                }
+                            }
+                            Text("Reconnect on both phones. You still choose whether to catch each offer.")
+                        } else if (!session.connected) Text("Compare codes first. Save only phones you recognize.")
                     }
                     else -> {
                         val list = if (page == 2) store.shelf else store.history

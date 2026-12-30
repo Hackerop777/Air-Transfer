@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 @Composable
-fun HeldCard(bitmap: Bitmap?, name: String, sending: Boolean, progress: Float, reduced: Boolean, cancel: () -> Unit) {
+fun HeldCard(bitmap: Bitmap?, name: String, sending: Boolean, progress: Float, reduced: Boolean, details: String, refresh: (() -> Unit)?, cancel: () -> Unit) {
     val shrink = remember { Animatable(if (reduced) .48f else 1f) }
     val conceal = remember { Animatable(if (reduced || bitmap == null) 1f else 0f) }
     LaunchedEffect(Unit) {
@@ -33,7 +33,7 @@ fun HeldCard(bitmap: Bitmap?, name: String, sending: Boolean, progress: Float, r
     }
     BackHandler { cancel() }
     Box(Modifier.fillMaxSize().background(Color(0xFF09142E))) {
-        AirField(reduced, Modifier.matchParentSize().alpha(.5f))
+        AirField(reduced || sending, Modifier.matchParentSize().alpha(.5f))
         val short = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(bottom = 62.dp).verticalScroll(rememberScrollState())
             .padding(horizontal = 22.dp, vertical = if (short) 4.dp else 18.dp),
@@ -42,7 +42,7 @@ fun HeldCard(bitmap: Bitmap?, name: String, sending: Boolean, progress: Float, r
             Text(if (sending) "SENDING" else "IN YOUR HAND", color = Color(0xFFABEAFF), letterSpacing = 2.sp)
             Text(name, color = Color.White, fontSize = 22.sp, textAlign = TextAlign.Center)
             Box(Modifier.widthIn(max = if (short) 112.dp else 310.dp).fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
-                Water(Modifier.fillMaxSize(), true, 0, null, reduced, true, stage = true)
+                Water(Modifier.fillMaxSize(), true, 0, null, reduced || sending, true, stage = true)
                 Box(Modifier.fillMaxSize(.82f).scale(shrink.value)
                     .clip(RoundedCornerShape((46 * conceal.value + 4).toInt()))
                     .background(Color(0xFF12234C)), contentAlignment = Alignment.Center) {
@@ -53,11 +53,13 @@ fun HeldCard(bitmap: Bitmap?, name: String, sending: Boolean, progress: Float, r
             }
             if (sending) {
                 LinearProgressIndicator({ progress }, Modifier.fillMaxWidth(.75f))
-                Text("${(progress * 100).toInt()}%", color = Color.White)
+                Text("${(progress * 100).toInt()}%  $details", color = Color.White)
             } else Text("Open your hand over the other phone", color = Color.White, textAlign = TextAlign.Center)
         }
-        OutlinedButton(cancel, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 8.dp)) {
-            Text("Cancel", color = Color.White)
+        Row(Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 8.dp)) {
+            if (refresh != null) OutlinedButton(refresh) { Text("Refresh link", color = Color.White) }
+            OutlinedButton(cancel) {
+            Text("Cancel", color = Color.White) }
         }
     }
 }
